@@ -1,0 +1,102 @@
+---
+
+- name: Provision and heal routers
+
+  hosts: routers
+
+  gather_facts: false
+
+  vars:
+
+    desired: "{{ lookup('file', 'desired_state.yaml') | from_yaml }}"
+
+
+  tasks:
+
+    - name: Configure syslog server on routers
+
+      cisco.ios.ios_config:
+
+        lines:
+
+          - "logging host {{ desired.syslog_server }}"
+
+      notify: Save Running Config
+
+
+    - name: Configure protected loopback interface
+
+      cisco.ios.ios_config:
+
+        parents:
+
+          - "interface {{ desired.router_policy.loopback.name }}"
+
+        lines:
+
+          - "ip address {{ desired.router_policy.loopback.ip }} {{ desired.router_policy.loopback.mask }}"
+
+          - "description {{ desired.router_policy.loopback.description }}"
+
+      notify: Save Running Config
+
+
+  handlers:
+
+    - name: Save Running Config
+
+      cisco.ios.ios_command:
+
+        commands:
+
+          - "write memory"
+
+
+- name: Provision and heal switches
+
+  hosts: switches
+
+  gather_facts: false
+
+  vars:
+
+    desired: "{{ lookup('file', 'desired_state.yaml') | from_yaml }}"
+
+
+  tasks:
+
+    - name: Configure syslog server on switches
+
+      cisco.ios.ios_config:
+
+        lines:
+
+          - "logging host {{ desired.syslog_server }}"
+
+      notify: Save Running Config
+
+
+    - name: Configure critical VLAN
+
+      cisco.ios.ios_config:
+
+        lines:
+
+          - "name {{ desired.switch_policy['critical vlan'].name }}"
+
+        parents:
+
+          - "vlan {{ desired.switch_policy['critical vlan'].id }}"
+
+      notify: Save Running Config
+
+
+  handlers:
+
+    - name: Save Running Config
+
+      cisco.ios.ios_command:
+
+        commands:
+
+          - "write memory"
