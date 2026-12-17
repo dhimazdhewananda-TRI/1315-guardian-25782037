@@ -1,102 +1,85 @@
 ---
-
 - name: Provision and heal routers
-
   hosts: routers
-
   gather_facts: false
-
   vars:
-
     desired: "{{ lookup('file', 'desired_state.yaml') | from_yaml }}"
 
-
   tasks:
-
     - name: Configure syslog server on routers
-
       cisco.ios.ios_config:
-
         lines:
-
           - "logging host {{ desired.syslog_server }}"
-
       notify: Save Running Config
-
 
     - name: Configure protected loopback interface
-
       cisco.ios.ios_config:
-
-        parents:
-
-          - "interface {{ desired.router_policy.loopback.name }}"
-
+        parents: "interface {{ desired.router_policy.loopback.name }}"
         lines:
-
-          - "ip address {{ desired.router_policy.loopback.ip }} {{ desired.router_policy.loopback.mask }}"
-
+          - "ip address {{ desired.router_policy.loopback.ip }} {{ desired.router_policy.loopback.mask | default('255.255.255.255') }}"
           - "description {{ desired.router_policy.loopback.description }}"
-
       notify: Save Running Config
 
-
   handlers:
-
     - name: Save Running Config
-
       cisco.ios.ios_command:
-
         commands:
-
           - "write memory"
 
-
 - name: Provision and heal switches
-
   hosts: switches
-
   gather_facts: false
-
   vars:
-
     desired: "{{ lookup('file', 'desired_state.yaml') | from_yaml }}"
 
-
   tasks:
-
     - name: Configure syslog server on switches
-
       cisco.ios.ios_config:
-
         lines:
-
           - "logging host {{ desired.syslog_server }}"
-
       notify: Save Running Config
 
+    - name: Ensure switch hostname matches desired state
+      cisco.ios.ios_config:
+        lines:
+          - "hostname {{ inventory_hostname }}-{{ desired.npm_xyz }}"
+      notify: Save Running Config
+
+    - name: Check VTP status and VLAN table on S5
+      when: inventory_hostname == "S5"
+      cisco.ios.ios_command:
+        commands:
+          - "show vtp status"
+          - "show vlan brief"
+      register: s5_state
+
+    - name: Ensure VTP transparent mode on S5
+      when:
+        - inventory_hostname == "S5"
+        - "'Transparent' not in s5_state.stdout[0]"
+      cisco.ios.ios_config:
+        lines:
+          - "vtp mode transparent"
+      notify: Save Running Config
+
+    - name: Remove rogue VLAN 237 on S5 if present
+      when:
+        - inventory_hostname == "S5"
+        - "s5_state.stdout[1] is search('(^|\\s)237(\\s|$)', multiline=True)"
+      cisco.ios.ios_config:
+        lines:
+          - "no vlan 237"
+      notify: Save Running Config
 
     - name: Configure critical VLAN
-
       cisco.ios.ios_config:
-
         lines:
-
           - "name {{ desired.switch_policy['critical vlan'].name }}"
-
-        parents:
-
-          - "vlan {{ desired.switch_policy['critical vlan'].id }}"
-
+        parents: "vlan {{ desired.switch_policy['critical vlan'].id }}"
       notify: Save Running Config
 
-
   handlers:
-
     - name: Save Running Config
-
       cisco.ios.ios_command:
-
         commands:
-
           - "write memory"
